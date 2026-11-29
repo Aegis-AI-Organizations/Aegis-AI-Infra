@@ -5,7 +5,7 @@ terminationGracePeriodSeconds: 900
 
 image:
   repository: ghcr.io/aegis-ai-organizations/aegis-ai-agent-crew
-  tag: "tool-runner-local"
+  tag: "v2.0.65"
   pullPolicy: IfNotPresent
 
 service:
@@ -35,19 +35,19 @@ env:
   - name: PLANNER_MODEL
     value: "llama3.1:8b"
   - name: PLANNER_API_BASE
-    value: "http://host.docker.internal:11434"
+    value: "http://10.10.42.10:11434"
   - name: GUIDER_PROVIDER
     value: "ollama"
   - name: GUIDER_MODEL
     value: "WhiteRabbitNeo/Llama-3.1-WhiteRabbitNeo-2-8B:latest"
   - name: GUIDER_API_BASE
-    value: "http://host.docker.internal:11434"
+    value: "http://10.10.42.10:11434"
   - name: EXECUTOR_PROVIDER
     value: "ollama"
   - name: EXECUTOR_MODEL
     value: "deepseek-coder-v2:16b"
   - name: EXECUTOR_API_BASE
-    value: "http://host.docker.internal:11434"
+    value: "http://10.10.42.10:11434"
 
 resources:
   limits:
@@ -76,8 +76,10 @@ networkPolicy:
       ports:
         - port: 7233
           protocol: TCP
-    - toFQDNs:
-        - matchName: host.docker.internal
+    # Ollama runs as a systemd service on the node, bound to its VPN IP
+    # (10.10.42.10). Cilium classifies node-local IPs as the 'host' entity.
+    - toEntities:
+        - host
       ports:
         - port: 11434
           protocol: TCP
