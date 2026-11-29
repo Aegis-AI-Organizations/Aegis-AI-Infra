@@ -86,7 +86,9 @@ networkPolicy:
 
 keda:
   enabled: true
-  minReplicaCount: 0
+  # Brain only enqueues CrewAI work when the queue already has a poller
+  # (_crew_task_queue_has_pollers), so scale-to-zero would never wake up.
+  minReplicaCount: 1
   maxReplicaCount: 5
   pollingInterval: 15
   cooldownPeriod: 900
