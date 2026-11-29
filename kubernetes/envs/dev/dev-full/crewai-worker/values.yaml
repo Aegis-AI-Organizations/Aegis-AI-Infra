@@ -25,6 +25,10 @@ probes:
 env:
   - name: CREWAI_MODE
     value: "worker"
+  # CrewAI telemetry targets an external endpoint that Cilium (rightly) blocks;
+  # every export then waits for its timeout. Langfuse tracing is unaffected.
+  - name: CREWAI_DISABLE_TELEMETRY
+    value: "true"
   - name: TEMPORAL_HOST
     value: "aegis-temporal-dev-frontend.aegis-dev.svc.cluster.local:7233"
   - name: TEMPORAL_NAMESPACE
