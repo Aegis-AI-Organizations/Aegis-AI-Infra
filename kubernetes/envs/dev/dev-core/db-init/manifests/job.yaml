@@ -8,6 +8,7 @@ metadata:
 spec:
   ttlSecondsAfterFinished: 100
   backoffLimit: 6
+  activeDeadlineSeconds: 1800
   template:
     spec:
       restartPolicy: OnFailure
@@ -51,6 +52,14 @@ spec:
 
               echo "Running database initialization script..."
               psql -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${PGDATABASE}" -v ON_ERROR_STOP=1 -f /sql/init.sql
+
+              # Tables come from Brain's Alembic migrations, which commit in a single
+              # transaction: once `users` exists, the whole schema does.
+              echo "Waiting for Brain migrations to create the schema..."
+              until [ "$(psql -h "${PGHOST}" -p "${PGPORT}" -U "${PGUSER}" -d "${PGDATABASE}" -tAc "SELECT to_regclass('public.users') IS NOT NULL")" = "t" ]; do
+                echo "Schema not migrated yet, retrying in 5s..."
+                sleep 5
+              done
 
               : "${AEGIS_SEED_USER_EMAIL:?AEGIS_SEED_USER_EMAIL is required in secret aegis-env}"
               : "${AEGIS_SEED_USER_PASSWORD:?AEGIS_SEED_USER_PASSWORD is required in secret aegis-env}"

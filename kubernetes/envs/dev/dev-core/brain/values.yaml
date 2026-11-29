@@ -15,7 +15,7 @@ service:
 
 env:
   - name: ALEMBIC_BASELINE_EXISTING_SCHEMA
-    value: "true"
+    value: "false"
   - name: DB_HOST
     value: "aegis-postgres-dev-postgresql.aegis-dev.svc.cluster.local:5432"
   - name: POSTGRES_USER
