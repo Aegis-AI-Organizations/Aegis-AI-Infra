@@ -110,15 +110,14 @@ require_grep 'tag: "(crewai-fields-local|v[0-9]+\.[0-9]+\.[0-9]+)"' kubernetes/e
 require_grep 'pullPolicy: IfNotPresent' kubernetes/envs/mvp/api-gateway/values.yaml
 require_grep 'tag: "(crewai-primary-local|v[0-9]+\.[0-9]+\.[0-9]+)"' kubernetes/envs/mvp/brain/values.yaml
 require_grep 'pullPolicy: IfNotPresent' kubernetes/envs/mvp/brain/values.yaml
-require_grep 'tool-runner-local' kubernetes/envs/mvp/crewai-worker/values.yaml
+require_grep 'tag: "(tool-runner-local|v[0-9]+\.[0-9]+\.[0-9]+)"' kubernetes/envs/mvp/crewai-worker/values.yaml
 require_grep 'pullPolicy: IfNotPresent' kubernetes/envs/mvp/crewai-worker/values.yaml
 require_grep 'tag: "(tool-runner-local|v[0-9]+\.[0-9]+\.[0-9]+)"' kubernetes/envs/mvp/pentest-worker/values.yaml
 require_grep 'pullPolicy: IfNotPresent' kubernetes/envs/mvp/pentest-worker/values.yaml
 require_grep 'token_balance' kubernetes/envs/mvp/infrastructure/db-init/manifests/seed.sql
 require_grep 'GREATEST\(companies\.token_balance' kubernetes/envs/mvp/infrastructure/db-init/manifests/seed.sql
-require_grep 'ADD COLUMN IF NOT EXISTS debug_bundle' kubernetes/envs/mvp/infrastructure/db-init/manifests/init.sql
-require_grep 'ADD COLUMN IF NOT EXISTS crew_report_json' kubernetes/envs/mvp/infrastructure/db-init/manifests/init.sql
-require_grep 'ADD COLUMN IF NOT EXISTS crew_report_markdown' kubernetes/envs/mvp/infrastructure/db-init/manifests/init.sql
+require_grep 'CREATE EXTENSION IF NOT EXISTS pgcrypto' kubernetes/envs/mvp/infrastructure/db-init/manifests/init.sql
+require_grep "to_regclass\\('public\\.users'\\)" kubernetes/envs/mvp/infrastructure/db-init/manifests/job.yaml
 require_grep 'aegis-flag-1234' docs/mvp-demo-checklist.md
 require_grep 'CrewAI pentest analysis status=COMPLETED' docs/mvp-demo-checklist.md
 require_grep 'ImagePullBackOff' docs/mvp-demo-checklist.md
