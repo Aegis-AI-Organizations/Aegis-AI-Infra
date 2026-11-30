@@ -10,6 +10,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/lib/kube-context-guard.sh"
 
 PROFILE="${PROFILE:-dev-core}"
+# Pinned instead of the moving `stable` branch so dev clusters are reproducible.
+ARGOCD_VERSION="${ARGOCD_VERSION:-v3.6.3}"
 ENV_DIR="$ROOT_DIR/kubernetes/envs/dev/$PROFILE"
 
 if [[ ! -d "$ENV_DIR" ]]; then
@@ -32,7 +34,7 @@ fi
 if ! kubectl get crd applications.argoproj.io >/dev/null 2>&1; then
   echo "ArgoCD not found in this cluster, installing it (one-time, ~1-2 min)..."
   kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
-  kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml --server-side
+  kubectl apply -n argocd -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml" --server-side
   kubectl rollout status deployment/argocd-repo-server -n argocd --timeout=300s
   kubectl rollout status statefulset/argocd-application-controller -n argocd --timeout=300s
 fi
@@ -40,7 +42,7 @@ fi
 echo "Applying kubernetes/envs/dev/$PROFILE (profile: $PROFILE)..."
 kubectl apply -k "$ENV_DIR"
 
-echo "Waiting for ArgoCD to sync the applied Applications..."
+echo "Requesting an ArgoCD refresh of the applied Applications..."
 for app in $(kubectl get applications -n argocd -o name 2>/dev/null | grep -E '\-dev$'); do
   kubectl patch "$app" -n argocd --type=merge -p '{"metadata":{"annotations":{"argocd.argoproj.io/refresh":"normal"}}}' >/dev/null 2>&1 || true
 done

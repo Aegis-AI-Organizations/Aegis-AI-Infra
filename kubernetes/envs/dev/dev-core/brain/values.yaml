@@ -40,6 +40,17 @@ env:
         key: JWT_SECRET
   - name: BRAIN_TLS_ENABLE
     value: "false"
+  # Neo4j only runs in the dev-full profile (dev-full/neo4j); in dev-core
+  # this URL does not resolve.
+  - name: NEO4J_URL
+    value: "http://aegis-neo4j-dev.aegis-dev.svc.cluster.local:7474"
+  - name: NEO4J_USER
+    value: "neo4j"
+  - name: NEO4J_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: aegis-env
+        key: NEO4J_PASSWORD
   - name: REDIS_HOST
     value: "aegis-redis-dev-master.aegis-dev.svc.cluster.local:6379"
   - name: REDIS_PASSWORD

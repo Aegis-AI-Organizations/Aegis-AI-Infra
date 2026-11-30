@@ -6,6 +6,8 @@ ARGOCD_NAMESPACE="${ARGOCD_NAMESPACE:-argocd}"
 SINCE="${DEMO_LOG_SINCE:-30m}"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-1200}"
 ARGOCD_POLL_INTERVAL_SECONDS="${ARGOCD_POLL_INTERVAL_SECONDS:-5}"
+E2E_MIN_TIMEOUT_SECONDS="${E2E_MIN_TIMEOUT_SECONDS:-60}"
+START_SECONDS="$SECONDS"
 
 critical_apps=(
   aegis-api-gateway-mvp
@@ -57,8 +59,14 @@ assert_no_image_pull_errors() {
 }
 
 run_e2e() {
-  echo "Running demo e2e through e2e-local-loop-port-forward..."
-  TIMEOUT_SECONDS="$TIMEOUT_SECONDS" make e2e-local-loop-port-forward
+  # TIMEOUT_SECONDS is the budget for the whole run: give the e2e whatever
+  # the ArgoCD wait left, but never less than E2E_MIN_TIMEOUT_SECONDS.
+  local remaining=$((TIMEOUT_SECONDS - (SECONDS - START_SECONDS)))
+  if (( remaining < E2E_MIN_TIMEOUT_SECONDS )); then
+    remaining="$E2E_MIN_TIMEOUT_SECONDS"
+  fi
+  echo "Running demo e2e through e2e-local-loop-port-forward (timeout ${remaining}s)..."
+  TIMEOUT_SECONDS="$remaining" make e2e-local-loop-port-forward
 }
 
 collect_logs() {
