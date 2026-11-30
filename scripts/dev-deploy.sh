@@ -57,6 +57,10 @@ kubectl create secret generic aegis-env \
   --dry-run=client -o yaml | kubectl apply -f -
 rm -f /tmp/aegis-dev-env-tmp.txt
 
+# shellcheck source=lib/neo4j-credentials.sh
+source "$ROOT_DIR/scripts/lib/neo4j-credentials.sh"
+push_neo4j_credentials aegis-dev "$(neo4j_password_from_env_file "$ENV_FILE")"
+
 echo "Waiting for core deployments to roll out..."
 kubectl rollout status statefulset/aegis-postgres-dev-postgresql -n aegis-dev --timeout=180s || true
 for dep in api-gateway-dev brain-dev dashboard-dev; do
