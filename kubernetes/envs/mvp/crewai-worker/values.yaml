@@ -50,8 +50,11 @@ env:
     value: "ollama"
   - name: EXECUTOR_MODEL
     value: "deepseek-coder-v2:16b"
+  # Executor (deepseek-coder-v2:16b, 8.9 GB) runs on the RTX 4070 box over
+  # WireGuard so the 5080 keeps planner + guider loaded without swapping.
+  # Fallback if that box is down: point this back to http://10.10.42.10:11434.
   - name: EXECUTOR_API_BASE
-    value: "http://10.10.42.10:11434"
+    value: "http://10.10.42.20:11435"
 
 resources:
   limits:
@@ -86,6 +89,12 @@ networkPolicy:
         - host
       ports:
         - port: 11434
+          protocol: TCP
+    # Ollama on the RTX 4070 box (WireGuard peer), executor role only.
+    - toCIDR:
+        - 10.10.42.20/32
+      ports:
+        - port: 11435
           protocol: TCP
 
 keda:
