@@ -1,6 +1,7 @@
 neo4j:
   name: "aegis-neo4j"
-  password: "neo4j_password"
+  # Created from NEO4J_PASSWORD in .env by scripts/setup-env.sh / dev-deploy.sh.
+  passwordFromSecret: "aegis-neo4j-credentials"
   edition: "community"
   resources:
     requests:
@@ -13,3 +14,7 @@ neo4j:
 volumes:
   data:
     mode: "defaultStorageClass"
+
+# ArgoCD renders charts without cluster access, so lookup() always returns
+# empty; without this the chart fails on passwordFromSecret.
+disableLookups: true

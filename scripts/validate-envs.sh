@@ -53,7 +53,7 @@ fi
 
 echo ""
 echo "== prod must not contain plaintext secrets =="
-if grep -rniE "password:\s*['\"a-z0-9]|PASSWORD:\s*['\"a-z0-9]" kubernetes/envs/prod kubernetes/envs/mvp --include="*.yaml" | grep -vE "secretKeyRef|existingSecret|SecretKey|key:|name: aegis-env|neo4j_password"; then
+if grep -rniE "password:\s*['\"a-z0-9]|PASSWORD:\s*['\"a-z0-9]" kubernetes/envs/prod kubernetes/envs/mvp --include="*.yaml" | grep -vE "secretKeyRef|existingSecret|SecretKey|key:|name: aegis-env"; then
   echo "FAILED: possible plaintext secret found in prod/mvp manifests" >&2
   FAILED=1
 else
