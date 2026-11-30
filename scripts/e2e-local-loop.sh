@@ -175,7 +175,12 @@ upload_topology_artifact() {
 
   artifact_file="$(mktemp)"
   write_topology_artifact "$artifact_file"
-  api_request -X PUT "$upload_url" -H "Content-Type: application/json" --data-binary "@$artifact_file" >/dev/null
+  # Runs inside $(...), where set -e does not apply: fail loudly, otherwise a
+  # scan gets created against an artifact that was never uploaded.
+  if ! api_request -f -X PUT "$upload_url" -H "Content-Type: application/json" --data-binary "@$artifact_file" >/dev/null; then
+    echo "Failed to upload topology artifact to $upload_url" >&2
+    exit 1
+  fi
   rm -f "$artifact_file"
 
   printf 'minio://%s/%s\n' "$ARTIFACT_BUCKET" "$object_name"
