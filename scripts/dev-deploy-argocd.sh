@@ -12,8 +12,11 @@ source "$ROOT_DIR/scripts/lib/kube-context-guard.sh"
 
 require_dev_context
 
+# Pinned instead of the moving `stable` branch (keep in sync with dev-deploy.sh).
+ARGOCD_VERSION="${ARGOCD_VERSION:-v3.6.3}"
+
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
-kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml --server-side
+kubectl apply -n argocd -f "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml" --server-side
 kubectl rollout status deployment/argocd-server -n argocd --timeout=300s
 
 echo "Applying kubernetes/bootstrap/root-app-dev.yaml..."
