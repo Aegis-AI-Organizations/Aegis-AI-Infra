@@ -51,12 +51,6 @@ spec:
             {{- toYaml . | nindent 12 }}
         {{- end }}
       {{- end }}
-      {{- if .toCIDR }}
-      toCIDR:
-        {{- range .toCIDR }}
-        - {{ . | quote }}
-        {{- end }}
-      {{- end }}
       {{- if .toFQDNs }}
       toFQDNs:
         {{- range .toFQDNs }}
