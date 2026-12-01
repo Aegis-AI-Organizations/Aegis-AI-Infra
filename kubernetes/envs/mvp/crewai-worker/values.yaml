@@ -111,9 +111,12 @@ networkPolicy:
 
 keda:
   enabled: true
-  # Brain >= v2.0.552 enqueues without a poller pre-check, so KEDA can wake
-  # the worker from zero; schedule_to_start (300 s) covers the cold start.
-  minReplicaCount: 0
+  # Keep one agent warm. From zero, the first scan after a tag bump pays the
+  # image pull (483 MB took 13 min 39 s over the node's Wi-Fi on 2026-12-01),
+  # which blew Brain's 300 s schedule_to_start and failed the crew analysis.
+  # With one replica the pull happens at rollout time, not during a scan.
+  # KEDA still scales up to maxReplicaCount for concurrent scans.
+  minReplicaCount: 1
   maxReplicaCount: 5
   pollingInterval: 15
   cooldownPeriod: 900
