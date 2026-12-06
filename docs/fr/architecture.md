@@ -1,22 +1,37 @@
-# Infrastructure MVP Aegis AI
+# Infrastructure Aegis AI : architecture MVP
 
-Ce dépôt fait office de cœur névralgique **GitOps** pour le paramétrage d'Aegis AI. Soutenu par la puissance d'ArgoCD, `Aegis-AI-Infra` déploie l'armada complète de microservices sur le cluster Kubernetes cible (`aegis-system`), construisant le maillage réseau et les contrôles d'accès de manière implicite.
+**Périmètre :** configuration MVP déclarée. Les fichiers du dépôt n'établissent pas ce qui est actuellement déployé en production.
+**Orchestration :** Kubernetes, avec GitOps via Argo CD (app-of-apps).
 
-## Environnement : MVP (Successeur de Pre-Alpha)
-Nous avons officiellement abandonné la nomenclature `pre-alpha` pour endosser le sigle et la solidité de la release `mvp`. L'architecture de base s'appuie sur le chart Helm souverain `aegis-service`, itérativement appliqué à notre stack de microservices.
+`Aegis-AI-Infra` déclare le déploiement sous forme de manifests YAML et de valeurs Helm. Les environnements incluent Docker Compose, kind (`dev-core`, `dev-full`), le MVP et un overlay de production.
 
-### Topologie Réseau Zero Trust
-Nous barricadons rigoureusement notre cluster interne face aux sandboxes compromises et mouvements latéraux grâce aux **Cilium Network Policies** :
-- **Isolement Gateway** : L'API opère de façon aveugle. Incapable de commander PostgreSQL ou Temporal. Egress toléré strictement vers le port gRPC cible du `brain`.
-- **Confinement Base de Données et Files** : Temporal et PostgreSQL (les garants de l'état du système) sont ceinturés par une `CiliumNetworkPolicy` balayant toute tentative d'entrée parasite. Ils n'acceptent de flux qu'en provenance formelle de l'identifiant de namespace `brain-mvp`.
-- **Endiguement Sandbox** : Toute image déployée étiquetée `app: vulnerable-target` tombe sous le joug d'une `CiliumClusterwideNetworkPolicy`. Le trafic réseau latéral y est anéanti (seul la réception de tirs du Pentest Worker et l'extraction de payloads via Internet y sont approuvés).
+## Flux logique de la plateforme
 
-## Chiffrement & mTLS (mutual TLS)
+Le trafic public atteint la plateforme via un Cloudflare Tunnel et un reverse proxy Nginx d'edge, qui route directement vers les services.
 
-Pour protéger l'intégrité des échanges entre le Gateway, le Brain et les Workers, le cluster force l'utilisation de **mTLS**.
-- Chaque service possède un certificat signé par l'Autorité de Certification (CA) interne d'Aegis.
-- Le Brain refuse systématiquement toute connexion gRPC qui ne présente pas un certificat client valide et approuvé.
-- Les secrets TLS sont gérés de manière sécurisée via des `Kubernetes Secrets` injectés dynamiquement dans les pods lors du démarrage.
+```mermaid
+graph TD
+    User([Analyste]) --> Edge[Cloudflare Tunnel et proxy edge]
+    Edge --> Gateway[API Gateway]
+    Edge --> Dashboard[Dashboard]
+    Gateway --> Brain[Brain]
+    Gateway --> Data[(PostgreSQL, Redis, Neo4j, MinIO)]
+    Brain --> Temporal[Temporal]
+    Temporal --> Workers[Workers Pentest, Ingest, Deployer, CrewAI]
+    Brain --> PG[(PostgreSQL)]
+    KEDA[KEDA] --> Workers
+```
 
-## Remises Continues (CD)
-ArgoCD centralise sa vision sur l'arbre de manifeste `mvp` localisé au chemin `kubernetes/envs/mvp/kustomization.yaml`. Une modification poussée vers ce dépôt est instantanément reflétée sur le déploiement principal en staging.
+La Gateway ne se limite pas à Brain : elle est configurée avec PostgreSQL, Redis et Neo4j, et son egress autorise PostgreSQL, Temporal, Brain, Redis et Neo4j. Le chemin d'ingestion utilise aussi MinIO, ClickHouse et Neo4j.
+
+## Posture réseau
+
+Les network policies sont déclarées avec Cilium (voir [network policies](./cilium-network.md)). PostgreSQL accepte la Gateway, Brain et Temporal. Les sandboxes reçoivent du Deployer un egress refusé par défaut, avec des exceptions DNS et mock externe et les flux de topologie déclarés ; elles n'ont pas d'accès Internet général.
+
+## Sécurité du transport
+
+mTLS est partiel, pas à l'échelle du cluster : il couvre des liens gRPC précis Gateway vers Brain, et les valeurs des workers désactivent explicitement le TLS Temporal. Voir [mTLS](./security-mtls.md).
+
+## Livraison continue (GitOps)
+
+Argo CD surveille le dépôt et réconcilie les applications configurées. La santé du déploiement dépend du contrôleur et de chaque workload ; les sondes génériques sont désactivées par défaut et les workers les désactivent : ne présumez pas de contrôles de disponibilité universels.
