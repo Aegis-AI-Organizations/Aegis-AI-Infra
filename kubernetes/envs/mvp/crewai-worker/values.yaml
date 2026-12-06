@@ -5,7 +5,7 @@ terminationGracePeriodSeconds: 900
 
 image:
   repository: ghcr.io/aegis-ai-organizations/aegis-ai-agent-crew
-  tag: "v2.0.89"
+  tag: "v2.0.92"
   pullPolicy: IfNotPresent
 
 service:
@@ -49,9 +49,13 @@ env:
   - name: EXECUTOR_PROVIDER
     value: "ollama"
   - name: EXECUTOR_MODEL
-    value: "deepseek-coder-v2:16b"
-  # Executor (deepseek-coder-v2:16b, 8.9 GB) runs on the RTX 4070 node, over the
-  # direct Ethernet link, so the 5080 keeps planner + guider loaded without swapping.
+    value: "llama3.1:8b"
+  # Executor (llama3.1:8b, 4.9 GB) runs on the RTX 4070 node, over the direct
+  # Ethernet link, so the 5080 keeps planner + guider loaded without swapping.
+  # Llama 3.1, not deepseek-coder-v2: Ollama's native tool-call response
+  # parsing is wired per model family, confirmed working for Llama 3.1 and not
+  # for deepseek-coder-v2/qwen2.5-coder on this Ollama version (see
+  # Aegis-AI-Agent-Crew#22) — this is the one role that actually calls tools.
   # Fallback if that box is down: point this back to http://10.10.42.10:11434.
   - name: EXECUTOR_API_BASE
     value: "http://10.42.0.150:11435"
