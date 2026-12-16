@@ -27,9 +27,19 @@ volumes:
   - name: content
     persistentVolumeClaim:
       claimName: landing-mvp-content
+  # One-time first-admin bootstrap. Remove this volume, the matching
+  # volumeMount below, CMS_BOOTSTRAP_EMAIL/CMS_BOOTSTRAP_PASSWORD_FILE in
+  # env, and the cms-admin-password Secret itself once the first account
+  # has been created through https://aegis-ai.fr/admin.
+  - name: cms-admin-bootstrap
+    secret:
+      secretName: cms-admin-password
 volumeMounts:
   - name: content
     mountPath: /app/data
+  - name: cms-admin-bootstrap
+    mountPath: /run/secrets
+    readOnly: true
 envFrom:
   - secretRef:
       name: landing-cms-config
@@ -41,6 +51,8 @@ env:
   - {name: SMTP_HOST, value: "landing-mvp-mailpit"}
   - {name: SMTP_PORT, value: "1025"}
   - {name: SMTP_FROM_ADDRESS, value: "noreply@aegis.test"}
+  - {name: CMS_BOOTSTRAP_EMAIL, value: "enzo.gaggiotti@outlook.com"}
+  - {name: CMS_BOOTSTRAP_PASSWORD_FILE, value: "/run/secrets/password"}
 resources:
   requests: {cpu: 100m, memory: 256Mi}
   limits: {cpu: "1", memory: 1Gi}
