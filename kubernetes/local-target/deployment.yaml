@@ -19,7 +19,7 @@ spec:
     spec:
       containers:
         - name: aegis-target
-          image: python:3.12-alpine
+          image: python:3.12-alpine@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8
           imagePullPolicy: IfNotPresent
           command: ["python", "/app/app.py"]
           ports:

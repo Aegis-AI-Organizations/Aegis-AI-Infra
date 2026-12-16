@@ -16,6 +16,15 @@ service:
   grpcPort: 50051
 
 env:
+  # Reference scenario (5/5) strict mode: fail the scan if the AI (CrewAI) did
+  # not produce a result, or if a finding breaks the proof contract. See
+  # docs/fr/scan-reussi.md §3. Lenient defaults apply when these are unset.
+  - name: CREWAI_REQUIRED
+    value: "true"
+  - name: FINDINGS_SCHEMA_STRICT
+    value: "true"
+  - name: CREWAI_SCHEDULE_TO_START_TIMEOUT_SECONDS
+    value: "120"
   - name: ALEMBIC_BASELINE_EXISTING_SCHEMA
     value: "false"
   - name: DB_HOST

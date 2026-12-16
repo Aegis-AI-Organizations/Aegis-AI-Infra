@@ -11,3 +11,4 @@ local-dev/docker-compose.override.yml
 kubernetes/envs/mvp/infrastructure/cloudflared/credentials.json
 graphify-out/
 brag-output-*/
+reports/reference-scenario/
