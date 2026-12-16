@@ -5,6 +5,9 @@ NAMESPACE="${NAMESPACE:-aegis-system}"
 ARGOCD_NAMESPACE="${ARGOCD_NAMESPACE:-argocd}"
 SINCE="${DEMO_LOG_SINCE:-30m}"
 TIMEOUT_SECONDS="${TIMEOUT_SECONDS:-1200}"
+ARGOCD_POLL_INTERVAL_SECONDS="${ARGOCD_POLL_INTERVAL_SECONDS:-5}"
+E2E_MIN_TIMEOUT_SECONDS="${E2E_MIN_TIMEOUT_SECONDS:-60}"
+START_SECONDS="$SECONDS"
 
 critical_apps=(
   aegis-api-gateway-mvp
@@ -23,13 +26,23 @@ require_command() {
 
 assert_argocd_healthy() {
   local app sync health
+  local deadline=$((SECONDS + TIMEOUT_SECONDS))
+
   for app in "${critical_apps[@]}"; do
-    sync="$(kubectl -n "$ARGOCD_NAMESPACE" get application "$app" -o jsonpath='{.status.sync.status}')"
-    health="$(kubectl -n "$ARGOCD_NAMESPACE" get application "$app" -o jsonpath='{.status.health.status}')"
-    if [[ "$sync" != "Synced" || "$health" != "Healthy" ]]; then
-      echo "ArgoCD application $app is $sync/$health, expected Synced/Healthy" >&2
-      exit 1
-    fi
+    while true; do
+      sync="$(kubectl -n "$ARGOCD_NAMESPACE" get application "$app" -o jsonpath='{.status.sync.status}' 2>/dev/null || true)"
+      health="$(kubectl -n "$ARGOCD_NAMESPACE" get application "$app" -o jsonpath='{.status.health.status}' 2>/dev/null || true)"
+      [[ "$sync" == "Synced" && "$health" == "Healthy" ]] && break
+
+      if (( SECONDS >= deadline )); then
+        echo "Timed out waiting for ArgoCD application $app: ${sync:-Unknown}/${health:-Unknown}, expected Synced/Healthy" >&2
+        kubectl -n "$ARGOCD_NAMESPACE" get application "$app" -o wide >&2 || true
+        exit 1
+      fi
+
+      echo "Waiting for ArgoCD application $app: ${sync:-Unknown}/${health:-Unknown}"
+      sleep "$ARGOCD_POLL_INTERVAL_SECONDS"
+    done
   done
   echo "ArgoCD critical applications are Synced/Healthy."
 }
@@ -46,8 +59,14 @@ assert_no_image_pull_errors() {
 }
 
 run_e2e() {
-  echo "Running demo e2e through e2e-local-loop-port-forward..."
-  TIMEOUT_SECONDS="$TIMEOUT_SECONDS" make e2e-local-loop-port-forward
+  # TIMEOUT_SECONDS is the budget for the whole run: give the e2e whatever
+  # the ArgoCD wait left, but never less than E2E_MIN_TIMEOUT_SECONDS.
+  local remaining=$((TIMEOUT_SECONDS - (SECONDS - START_SECONDS)))
+  if (( remaining < E2E_MIN_TIMEOUT_SECONDS )); then
+    remaining="$E2E_MIN_TIMEOUT_SECONDS"
+  fi
+  echo "Running demo e2e through e2e-local-loop-port-forward (timeout ${remaining}s)..."
+  TIMEOUT_SECONDS="$remaining" make e2e-local-loop-port-forward
 }
 
 collect_logs() {

@@ -23,6 +23,8 @@ jobs:
         run: bash scripts/validate-predictable-deployments.sh
       - name: Validate Local DevOps Loop
         run: bash scripts/validate-local-devops-loop.sh
+      - name: Test Demo Readiness Script
+        run: bash scripts/test-verify-demo-readiness.sh
       - name: Validate Helm Charts
         run: |
           find kubernetes/charts -name Chart.yaml -print0 | while IFS= read -r -d '' chart; do

@@ -176,6 +176,10 @@ if [ -f "$ENV_FILE" ]; then
     --namespace aegis-system \
     --dry-run=client -o yaml | kubectl apply -f -
   rm -f /tmp/aegis-env-tmp.txt
+
+  # shellcheck source=lib/neo4j-credentials.sh
+  source "$REPO_ROOT/scripts/lib/neo4j-credentials.sh"
+  push_neo4j_credentials aegis-system "${NEO4J_PASSWORD:-}" || exit 1
 fi
 
 if [[ -z "${TUNNEL_TOKEN:-}" ]]; then

@@ -175,7 +175,12 @@ upload_topology_artifact() {
 
   artifact_file="$(mktemp)"
   write_topology_artifact "$artifact_file"
-  api_request -X PUT "$upload_url" -H "Content-Type: application/json" --data-binary "@$artifact_file" >/dev/null
+  # Runs inside $(...), where set -e does not apply: fail loudly, otherwise a
+  # scan gets created against an artifact that was never uploaded.
+  if ! api_request -f -X PUT "$upload_url" -H "Content-Type: application/json" --data-binary "@$artifact_file" >/dev/null; then
+    echo "Failed to upload topology artifact to $upload_url" >&2
+    exit 1
+  fi
   rm -f "$artifact_file"
 
   printf 'minio://%s/%s\n' "$ARTIFACT_BUCKET" "$object_name"
@@ -206,7 +211,16 @@ wait_for_scan() {
   while (( SECONDS < deadline )); do
     response="$(api_request -H "Authorization: Bearer $token" "$API_BASE_URL/api/scans/$scan_id")"
     status="$(printf '%s' "$response" | json_field status)"
+    if [[ -z "$status" ]]; then
+      # Access tokens expire mid-scan; re-authenticate and retry once.
+      token="$(login)"
+      response="$(api_request -H "Authorization: Bearer $token" "$API_BASE_URL/api/scans/$scan_id")"
+      status="$(printf '%s' "$response" | json_field status)"
+    fi
     echo "Scan $scan_id status: ${status:-unknown}"
+    if [[ -z "$status" ]]; then
+      echo "Unreadable scan response: $response" >&2
+    fi
     FINAL_SCAN_JSON="$response"
 
     # Record each distinct status as we move through the phases so we can assert
@@ -461,6 +475,7 @@ main() {
   echo "AEGIS_SCAN_ID=$scan_id"
 
   wait_for_scan "$token" "$scan_id"
+  token="$(login)"
 
   echo "Scan reached COMPLETED; validating each pipeline step..."
   assert_pipeline_progressed

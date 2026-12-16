@@ -127,7 +127,7 @@ seulement dans un scénario extrême.
 | Postgres, Redis, MinIO, Neo4j, ClickHouse, Temporal | Kubernetes (`infrastructure/*`) | Idem |
 | crewai-worker, deployer-worker, pentest-worker, ingest-worker | Kubernetes, scalés par KEDA selon la profondeur des queues Temporal | Scalent de 0/1 → N avec le volume de scans |
 | Sandbox cible par scan (`aegis-war-room-<scan-id>`) | Kubernetes, namespace éphémère créé/détruit par scan | Scale 1:1 avec les scans simultanés |
-| **Ollama (LLMs Planner/Guider/Executor)** | **Machine hôte, hors Kubernetes** (les variables `*_API_BASE` de `crewai-worker` pointent toutes vers `http://host.docker.internal:11434`) | **Pas conteneurisé, pas autoscalé, partage la RAM de l'hôte avec tout ce qui précède** |
+| **Ollama (LLMs Planner/Guider/Executor)** | **Machine hôte, hors Kubernetes** (les variables `*_API_BASE` de `crewai-worker` pointent toutes vers `http://10.10.42.10:11434`, l'IP WireGuard du nœud ; egress Cilium `toEntities: [host]` sur le port 11434) | **Pas conteneurisé, pas autoscalé, partage la RAM de l'hôte avec tout ce qui précède** |
 
 Tout ce tableau tourne actuellement sur **une seule machine physique**, qui sert aussi
 `app.aegis-ai.fr` publiquement via le tunnel `aegis-cloudflared` (voir
@@ -226,13 +226,15 @@ Les trois rôles d'agent de CrewAI sont configurés dans `crewai-worker/values.y
 appeler une **instance Ollama auto-hébergée sur la machine hôte elle-même** :
 
 ```
-PLANNER_PROVIDER=ollama   PLANNER_MODEL=llama3.1:8b                                    PLANNER_API_BASE=http://host.docker.internal:11434
-GUIDER_PROVIDER=ollama    GUIDER_MODEL=WhiteRabbitNeo/Llama-3.1-WhiteRabbitNeo-2-8B     GUIDER_API_BASE=http://host.docker.internal:11434
-EXECUTOR_PROVIDER=ollama  EXECUTOR_MODEL=deepseek-coder-v2:16b                          EXECUTOR_API_BASE=http://host.docker.internal:11434
+PLANNER_PROVIDER=ollama   PLANNER_MODEL=llama3.1:8b                                    PLANNER_API_BASE=http://10.10.42.10:11434
+GUIDER_PROVIDER=ollama    GUIDER_MODEL=WhiteRabbitNeo/Llama-3.1-WhiteRabbitNeo-2-8B     GUIDER_API_BASE=http://10.10.42.10:11434
+EXECUTOR_PROVIDER=ollama  EXECUTOR_MODEL=deepseek-coder-v2:16b                          EXECUTOR_API_BASE=http://10.10.42.10:11434
 ```
 
 Pas un service déployé sur k8s, pas une API hébergée (OpenAI/Anthropic/etc.) — un
-processus bare-metal sur l'hôte, invisible à tout chiffre `kubectl`/Helm ci-dessus.
+processus bare-metal sur l'hôte, joint depuis les pods via l'IP WireGuard du nœud
+(`10.10.42.10`, autorisée par la règle Cilium `toEntities: [host]` port 11434 de
+`crewai-worker`), invisible à tout chiffre `kubectl`/Helm ci-dessus.
 
 ### Empreinte mesurée
 

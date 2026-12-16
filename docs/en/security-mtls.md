@@ -1,6 +1,9 @@
 # 🔐 Zero Trust Infrastructure: mTLS & internal Security
 
-Aegis AI implements a **Zero Trust** networking model within the Kubernetes cluster. This means no microservice implicitly trusts another purely based on its internal IP address. Every request between the **API Gateway** and the **Brain** (and eventually all sub-services) must be cryptographically authenticated via **mutual TLS (mTLS)**.
+Aegis AI targets a **Zero Trust** networking model. Internal mTLS is **partial**,
+not a blanket guarantee for the cluster. The Gateway gRPC client requires mTLS;
+Brain validates client certificates when its TLS listener is enabled. Verify the
+running configuration, mounted certificates and trust roots before a pilot.
 
 ---
 
@@ -9,12 +12,13 @@ Aegis AI implements a **Zero Trust** networking model within the Kubernetes clus
 Aegis uses a layered security approach for traffic:
 
 1. **Edge Security (Ingress TLS)**: Public traffic reaching our Nginx Ingress is secured using standard TLS certificates (managed by **Cert-Manager** with Let's Encrypt or corporate CAs).
-2. **Internal Security (Service-to-Service mTLS)**: Internal gRPC traffic between services is encrypted and authenticated using a dedicated **Internal Root CA**.
+2. **Internal Security**: Gateway-to-Brain gRPC uses mTLS when correctly configured.
+   This does not establish mTLS for Temporal, data stores or every worker.
 
 ```mermaid
 graph LR
     User([User Workspace]) -- "HTTPS (Ingress TLS)" --> Nginx[Nginx Ingress]
-    Nginx -- "mTLS (Internal CA)" --> Gateway[API Gateway]
+    Nginx -- "HTTP upstream (verify ingress configuration)" --> Gateway[API Gateway]
     Gateway -- "mTLS (Internal CA)" --> Brain[Brain Orchestrator]
 ```
 
@@ -28,7 +32,9 @@ The root of all trust for service-to-service communication. This CA is used to s
 - **Client Identity**: Proves the Gateway is authorized to speak to the Brain.
 
 ### 2. Cert-Manager
-Orchestrates the lifecycle of these internal certificates. It ensures that certificates are automatically rotated and that secrets are correctly injected into the microservice namespaces.
+Can manage certificate issuance and renewal when the Issuer and Certificate
+resources are installed. Check renewal, Secret mounts and application reloads;
+the presence of cert-manager alone does not establish effective rotation.
 
 ### 3. Envoy Sidecars (Future)
 While current mTLS is handled at the application layer (Go/Python), future versions of Aegis will leverage **Cilium Service Mesh** or **Envoy** to handle this transparently.
@@ -42,44 +48,49 @@ When the `API-Gateway` connects to the `Brain`:
 1. **Server Hello**: The Brain presents its certificate signed by the Internal CA.
 2. **Client Validation**: The Gateway verifies the Brain's certificate against the Internal CA root.
 3. **Client Hello**: The Gateway presents its own certificate.
-4. **Server Validation**: The Brain verifies the Gateway's certificate and checks the **Common Name (CN)** or **Subject Alternative Name (SAN)**.
+4. **Server Validation**: With TLS enabled, Brain requires a certificate signed by
+   its configured CA. Do not infer a separate application-level CN/SAN authorization
+   allowlist from chain validation alone.
 5. **Secure Handshake**: A bi-directional encrypted tunnel is established.
 
 ---
 
 ## ⚙️ Configuration (Helm)
 
-mTLS is enabled in the service `values.yaml` under the `tls` block:
+The current MVP values configure environment variables and Secret mounts, not a
+generic `tls` block. See `kubernetes/envs/mvp/{api-gateway,brain}/values.yaml`.
 
-```yaml
-tls:
-  enabled: true
-  caCert: "/etc/tls/ca.crt"
-  clientCert: "/etc/tls/client.crt"
-  clientKey: "/etc/tls/client.key"
-  serverName: "aegis-brain-mvp-frontend.aegis-system.svc.cluster.local"
-```
+| Variable | Gateway | Brain |
+| --- | --- | --- |
+| `BRAIN_TLS_CA_CERT` | `/etc/brain/certs/ca.crt` | `/etc/brain/certs/ca.crt` |
+| `BRAIN_TLS_CLIENT_CERT` / `BRAIN_TLS_CLIENT_KEY` | `/etc/brain/certs/tls.crt` / `tls.key` | Not used for the server identity |
+| `BRAIN_TLS_SERVER_CERT` / `BRAIN_TLS_SERVER_KEY` | Not used for the client identity | `/etc/brain/certs/tls.crt` / `tls.key` |
+| `BRAIN_TLS_SERVER_NAME` | `brain-mvp.aegis-system.svc.cluster.local` | Must match the server certificate SAN |
+| `BRAIN_TLS_ENABLE` | Current Gateway client requires TLS regardless of this flag | Enables Brain's TLS listener |
+
+These are configured paths, not proof of effective mounts or a successful handshake.
 
 ---
 
 ## 🛡️ Validation & Troubleshooting
 
-If you encounter `context deadline exceeded` or `transport: authentication handwriting failed`, follow these steps:
+If you encounter `context deadline exceeded` or an authentication handshake failure, follow these steps:
 
 ### 1. Verify Trust Roots
 Ensure both pods have the correct `ca.crt` mounted.
 ```bash
-kubectl exec -it <pod_name> -n aegis-system -- cat /etc/tls/ca.crt
+kubectl exec -it <pod_name> -n aegis-system -- cat /etc/brain/certs/ca.crt
 ```
 
 ### 2. Inspect Certificate Validity
 Check the expiration and SANs of the generated secrets:
 ```bash
-kubectl get secret brain-server-tls -n aegis-system -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x86 -text -noout
+kubectl get secret brain-server-tls -n aegis-system -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -text -noout
 ```
 
 ### 3. Log Inspection
-Check the Gateway logs for `BRAIN_TLS_ENABLE=true` confirmation.
+Inspect both services' startup logs and verify an authenticated RPC. A configured
+environment variable alone does not demonstrate a successful TLS connection.
 
 ---
 

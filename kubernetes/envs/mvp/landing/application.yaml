@@ -14,6 +14,7 @@ spec:
     helm:
       valueFiles:
         - ../../envs/mvp/landing/values.yaml
+        - ../../envs/mvp/landing/values-cms.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: aegis-system

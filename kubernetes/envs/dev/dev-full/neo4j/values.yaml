@@ -1,14 +1,17 @@
 neo4j:
   name: "aegis-neo4j"
-  password: "neo4j_password"
+  # Created from NEO4J_PASSWORD in .env by scripts/setup-env.sh / dev-deploy.sh.
+  passwordFromSecret: "aegis-neo4j-credentials"
   edition: "community"
+  # The chart refuses less than 500m CPU / 2Gi memory, so the previous
+  # 100m/256Mi values made the dev Neo4j fail to render at all.
   resources:
     requests:
-      cpu: "100m"
-      memory: "256Mi"
+      cpu: "500m"
+      memory: "2Gi"
     limits:
-      cpu: "300m"
-      memory: "512Mi"
+      cpu: "1000m"
+      memory: "2Gi"
 
 volumes:
   data:
@@ -16,3 +19,7 @@ volumes:
     defaultStorageClass:
       requests:
         storage: 1Gi
+
+# ArgoCD renders charts without cluster access, so lookup() always returns
+# empty; without this the chart fails on passwordFromSecret.
+disableLookups: true

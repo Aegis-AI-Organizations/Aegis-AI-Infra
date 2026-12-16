@@ -5,7 +5,7 @@ terminationGracePeriodSeconds: 900
 
 image:
   repository: ghcr.io/aegis-ai-organizations/aegis-ai-agent-crew
-  tag: "tool-runner-local"
+  tag: "v2.0.156"
   pullPolicy: IfNotPresent
 
 service:
@@ -19,6 +19,10 @@ probes:
 env:
   - name: CREWAI_MODE
     value: "worker"
+  # CrewAI telemetry targets an external endpoint that Cilium (rightly) blocks;
+  # every export then waits for its timeout. Langfuse tracing is unaffected.
+  - name: CREWAI_DISABLE_TELEMETRY
+    value: "true"
   - name: TEMPORAL_HOST
     value: "aegis-temporal-mvp-frontend.aegis-system.svc.cluster.local:7233"
   - name: TEMPORAL_NAMESPACE
@@ -35,19 +39,26 @@ env:
   - name: PLANNER_MODEL
     value: "llama3.1:8b"
   - name: PLANNER_API_BASE
-    value: "http://host.docker.internal:11434"
+    value: "http://10.10.42.10:11434"
   - name: GUIDER_PROVIDER
     value: "ollama"
   - name: GUIDER_MODEL
     value: "WhiteRabbitNeo/Llama-3.1-WhiteRabbitNeo-2-8B:latest"
   - name: GUIDER_API_BASE
-    value: "http://host.docker.internal:11434"
+    value: "http://10.10.42.10:11434"
   - name: EXECUTOR_PROVIDER
     value: "ollama"
   - name: EXECUTOR_MODEL
-    value: "deepseek-coder-v2:16b"
+    value: "llama3.1:8b"
+  # Executor (llama3.1:8b, 4.9 GB) runs on the RTX 4070 node, over the direct
+  # Ethernet link, so the 5080 keeps planner + guider loaded without swapping.
+  # Llama 3.1, not deepseek-coder-v2: Ollama's native tool-call response
+  # parsing is wired per model family, confirmed working for Llama 3.1 and not
+  # for deepseek-coder-v2/qwen2.5-coder on this Ollama version (see
+  # Aegis-AI-Agent-Crew#22) — this is the one role that actually calls tools.
+  # Fallback if that box is down: point this back to http://10.10.42.10:11434.
   - name: EXECUTOR_API_BASE
-    value: "http://host.docker.internal:11434"
+    value: "http://10.42.0.150:11435"
 
 resources:
   limits:
@@ -76,15 +87,40 @@ networkPolicy:
       ports:
         - port: 7233
           protocol: TCP
-    - toFQDNs:
-        - matchName: host.docker.internal
+    # Ollama runs as a systemd service on the node, bound to its VPN IP
+    # (10.10.42.10). Cilium classifies node-local IPs as the 'host' entity.
+    - toEntities:
+        - host
       ports:
         - port: 11434
           protocol: TCP
+    # Ollama on the RTX 4070 node (k3s agent, node IP 10.42.0.150 on the direct
+    # Ethernet link). Cilium classifies other nodes' IPs as remote-node, which
+    # toCIDR never matches. Executor role only.
+    - toEntities:
+        - remote-node
+      ports:
+        - port: 11435
+          protocol: TCP
+    # Sandbox targets, for the agent's tools (HTTP probes, port checks, nmap).
+    # Same selector as pentest-worker: only aegis-sandbox pods in namespaces
+    # created by the deployer. All ports, as the agent scans the target.
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.cilium.k8s.namespace.labels.app.kubernetes.io/managed-by": aegis-worker-deployer
+            app.kubernetes.io/part-of: aegis-sandbox
+          matchExpressions:
+            - key: "k8s:io.kubernetes.pod.namespace"
+              operator: Exists
 
 keda:
   enabled: true
-  minReplicaCount: 0
+  # Keep one agent warm. From zero, the first scan after a tag bump pays the
+  # image pull (483 MB took 13 min 39 s over the node's Wi-Fi on 2026-12-01),
+  # which blew Brain's 300 s schedule_to_start and failed the crew analysis.
+  # With one replica the pull happens at rollout time, not during a scan.
+  # KEDA still scales up to maxReplicaCount for concurrent scans.
+  minReplicaCount: 1
   maxReplicaCount: 5
   pollingInterval: 15
   cooldownPeriod: 900
