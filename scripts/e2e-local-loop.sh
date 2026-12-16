@@ -145,7 +145,7 @@ payload = {
         "workloads": [
             {
                 "name": "aegis-target",
-                "image": "python:3.12-alpine",
+                "image": "python:3.12-alpine@sha256:cacea6413405af7efdaae645a67f890109dc8a3b5f138162491a2e56e87306a8",
                 "command": ["python", "/app/app.py"],
                 "ports": [{"name": "http", "container_port": 8080, "port": 8080}],
                 "config_files": [{"path": "/app/app.py", "content": app}],
@@ -213,6 +213,9 @@ wait_for_scan() {
     # the pipeline actually progressed instead of jumping straight to a terminal.
     if [[ -n "$status" && " $SEEN_STATUSES " != *" $status "* ]]; then
       SEEN_STATUSES="${SEEN_STATUSES:+$SEEN_STATUSES }$status"
+      # Machine-readable phase marker (status + epoch seconds) consumed by
+      # run-reference-scenario.sh for per-phase timing.
+      echo "AEGIS_PHASE $status $(date +%s)"
     fi
 
     case "$status" in
@@ -262,6 +265,80 @@ assert_flag() {
   echo "Did not find $EXPECTED_FLAG in vulnerabilities, evidences, or report for scan $scan_id" >&2
   echo "$vulnerabilities" >&2
   exit 1
+}
+
+assert_sqli_finding() {
+  # The reference scenario proves a *SQL injection* specifically (single sqlmap
+  # attack under gVisor). A generic vulnerability count is not enough.
+  local token="$1"
+  local scan_id="$2"
+  local vulnerabilities is_sqli
+
+  vulnerabilities="$(api_request -H "Authorization: Bearer $token" "$API_BASE_URL/api/scans/$scan_id/vulnerabilities")"
+  is_sqli="$(printf '%s' "$vulnerabilities" | python3 -c 'import json,sys,re
+data=json.load(sys.stdin)
+items=data.get("vulnerabilities", data) if isinstance(data, dict) else data
+if not isinstance(items, list):
+    items=[]
+pat=re.compile(r"sql", re.I)
+def hit(v):
+    return any(pat.search(str(v.get(k,""))) for k in ("vuln_type","type","name","title","category","description"))
+print("yes" if any(isinstance(v,dict) and hit(v) for v in items) else "no")' 2>/dev/null || echo "no")"
+
+  if [[ "$is_sqli" != "yes" ]]; then
+    echo "No SQL injection finding for scan $scan_id (the reference scenario requires a proven SQLi): $vulnerabilities" >&2
+    exit 1
+  fi
+  echo "SQLi step proven: at least one SQL injection finding recorded."
+}
+
+assert_finding_schema() {
+  # External, dependency-light proof that findings carry the proof-contract core
+  # fields. Canonical JSON-Schema validation (Draft 2020-12) is enforced *inside*
+  # the Worker (finding_schema.validate_report) and Brain
+  # (validate_findings_schema activity); this is the end-to-end surface check.
+  # If FINDING_SCHEMA points to the Proto schema and `jsonschema` is importable,
+  # full validation runs in addition to the structural check.
+  local token="$1"
+  local scan_id="$2"
+  local vulnerabilities result
+
+  vulnerabilities="$(api_request -H "Authorization: Bearer $token" "$API_BASE_URL/api/scans/$scan_id/vulnerabilities")"
+  result="$(printf '%s' "$vulnerabilities" | FINDING_SCHEMA="${FINDING_SCHEMA:-}" python3 -c 'import json,sys,os
+data=json.load(sys.stdin)
+items=data.get("vulnerabilities", data) if isinstance(data, dict) else data
+if not isinstance(items, list) or not items:
+    print("FAIL no findings"); sys.exit(0)
+TYPE_KEYS=("vuln_type","type","name","title","category")
+SEV_KEYS=("severity","risk","level")
+errs=[]
+for i,v in enumerate(items):
+    if not isinstance(v, dict):
+        errs.append("#%d not-an-object" % i); continue
+    if not any(str(v.get(k,"")).strip() for k in TYPE_KEYS):
+        errs.append("#%d missing-type" % i)
+    if not any(str(v.get(k,"")).strip() for k in SEV_KEYS) and not str(v.get("description","")).strip():
+        errs.append("#%d missing-severity-and-description" % i)
+schema=os.environ.get("FINDING_SCHEMA","")
+if schema and os.path.isfile(schema):
+    try:
+        import jsonschema
+        sch=json.load(open(schema, encoding="utf-8"))
+        for i,v in enumerate(items):
+            try:
+                jsonschema.validate(v, sch)
+            except Exception as e:
+                errs.append("#%d jsonschema:%s" % (i, str(e).splitlines()[0]))
+    except ImportError:
+        pass
+print("OK" if not errs else "FAIL "+"; ".join(errs))' 2>/dev/null || echo "FAIL schema-check-error")"
+
+  if [[ "$result" != OK* ]]; then
+    echo "Finding schema proof failed for scan $scan_id: $result" >&2
+    echo "$vulnerabilities" >&2
+    exit 1
+  fi
+  echo "Finding schema step proven: all findings carry the proof-contract core fields."
 }
 
 assert_pipeline_progressed() {
@@ -336,6 +413,31 @@ assert_report_generated() {
     exit 1
   fi
   echo "GENERATING_REPORT step proven: report available ($(wc -c <"$body_file") bytes, HTTP $http_code)."
+
+  # Best-effort proof that the restitution (PDF) references the SQL injection.
+  # Tries real PDF text extraction (pypdf) first, then falls back to a raw byte
+  # scan; a compressed PDF may hide the text, so this is reported, not fatal.
+  local report_sqli="unknown"
+  if python3 - "$body_file" <<'PY' 2>/dev/null
+import sys, re
+raw = open(sys.argv[1], "rb").read()
+text = ""
+try:
+    import io
+    from pypdf import PdfReader
+    text = "\n".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(raw)).pages)
+except Exception:
+    text = ""
+hay = (text or "") + "\n" + raw.decode("latin-1", "ignore")
+sys.exit(0 if re.search(r"sql", hay, re.I) else 1)
+PY
+  then
+    report_sqli="yes"
+    echo "Report restitution proven: PDF references the SQL injection finding."
+  else
+    echo "Report restitution: could not confirm SQLi text in PDF body (compressed/opaque PDF); vulnerabilities + flag proofs still enforce it." >&2
+  fi
+  echo "AEGIS_REPORT_SQLI=$report_sqli"
   rm -f "$body_file"
 }
 
@@ -355,17 +457,26 @@ main() {
   echo "Creating scan for $target_ref..."
   scan_id="$(create_scan "$token" "$target_ref")"
   echo "Created scan $scan_id."
+  # Stable, machine-readable marker consumed by run-reference-scenario.sh.
+  echo "AEGIS_SCAN_ID=$scan_id"
 
   wait_for_scan "$token" "$scan_id"
 
   echo "Scan reached COMPLETED; validating each pipeline step..."
   assert_pipeline_progressed
   assert_vulnerabilities_present "$token" "$scan_id"
+  assert_sqli_finding "$token" "$scan_id"
+  assert_finding_schema "$token" "$scan_id"
   assert_crew_proof "$scan_id"
   assert_report_generated "$token" "$scan_id"
   assert_flag "$token" "$scan_id"
 
   echo "Local DevOps loop succeeded: pipeline steps proven and $EXPECTED_FLAG extracted."
+  echo "AEGIS_SCENARIO_RESULT=PASS"
 }
 
-main "$@"
+# Only auto-run when executed directly; allows run-reference-scenario.sh to
+# source helpers without triggering a scan.
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  main "$@"
+fi
