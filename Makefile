@@ -1,6 +1,9 @@
-.PHONY: setup-dns deploy-local-target delete-local-target build-local-mvp-images e2e-local-loop e2e-local-loop-port-forward verify-demo-readiness verify-mvp-pipeline verify-mvp-redeploy-resilience verify-mvp-fresh-cluster temporal-list-graph-pentest-workflows temporal-cleanup-stale-graph-pentest-workflows validate-local-devops-loop validate dev-create dev-build dev-deploy dev-deploy-argocd dev-status dev-logs dev-destroy render-dev render-prod prod-render
+.PHONY: setup-dns deploy-local-target delete-local-target build-local-mvp-images e2e-local-loop e2e-local-loop-port-forward verify-demo-readiness verify-mvp-pipeline verify-mvp-redeploy-resilience verify-mvp-fresh-cluster temporal-list-graph-pentest-workflows temporal-cleanup-stale-graph-pentest-workflows validate-local-devops-loop validate run-reference-scenario run-reference-scenario-port-forward reference-scenario-preflight reference-scenario-preflight-dev run-reference-scenario-dev dev-create dev-build dev-deploy dev-deploy-argocd dev-status dev-logs dev-destroy render-dev render-prod prod-render
 
 PROFILE ?= dev-core
+# Reference scenario: require the CrewAI proof by default (faithful 5/5). Pass
+# REQUIRE_CREW=false for a local dev run without a host Ollama.
+REQUIRE_CREW ?= true
 
 # --- dev/prod split (see docs/en/kubernetes.md and docs/fr/kubernetes.md) ---
 
@@ -55,6 +58,31 @@ e2e-local-loop:
 
 e2e-local-loop-port-forward:
 	bash scripts/e2e-local-loop-port-forward.sh
+
+# Reference scenario 5/5 (override count: make run-reference-scenario RUNS=50)
+run-reference-scenario:
+	bash scripts/run-reference-scenario.sh $(RUNS)
+
+# Same, but port-forwards the MVP API gateway first (no DNS needed).
+run-reference-scenario-port-forward:
+	bash scripts/run-reference-scenario-port-forward.sh $(RUNS)
+
+# Gate + diagnose: checks every prerequisite before launching.
+reference-scenario-preflight:
+	bash scripts/reference-scenario-preflight.sh
+
+# --- Fully-local variants: target the kind "aegis-dev" cluster (PROFILE=dev-full) ---
+# API is reached through the nip.io ingress; sandboxes run under plain runc (no
+# gVisor on kind). CrewAI needs Ollama on the host (host.docker.internal:11434);
+# without it, pass REQUIRE_CREW=false. Override runs with RUNS=.
+reference-scenario-preflight-dev:
+	NAMESPACE=aegis-dev SERVICE=api-gateway-dev GVISOR_RUNTIMECLASS=__absent-on-kind__ \
+	bash scripts/reference-scenario-preflight.sh
+
+run-reference-scenario-dev:
+	API_BASE_URL=http://api.aegis-dev.127.0.0.1.nip.io NAMESPACE=aegis-dev \
+	SERVICE=api-gateway-dev REQUIRE_CREW=$(REQUIRE_CREW) \
+	bash scripts/run-reference-scenario.sh $(RUNS)
 
 verify-demo-readiness:
 	bash scripts/verify-demo-readiness.sh
